@@ -182,7 +182,6 @@ struct ContentView: View {
         NavigationStack {
             HabitsGridView()
                 .environmentObject(store)
-                .navigationTitle("Habits")
         }
     }
 }
@@ -197,14 +196,21 @@ struct HabitsGridView: View {
     ]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(store.habits.prefix(4)) { habit in
-                NavigationLink(value: habit) {
-                    HabitButton(habit: habit, doneToday: store.isDone(habit, on: Date()))
+        VStack(spacing: 6) {
+            Text("Habits")
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .center)
+
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(store.habits.prefix(4)) { habit in
+                    NavigationLink(value: habit) {
+                        HabitButton(habit: habit, doneToday: store.isDone(habit, on: Date()))
+                    }
                 }
             }
         }
         .padding()
+        .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(for: Habit.self) { habit in
             HabitCalendarView(habit: habit)
                 .environmentObject(store)
@@ -297,6 +303,7 @@ struct HabitCalendarView: View {
         .padding(.horizontal, 3)
         .padding(.vertical, 2)
         .navigationTitle(habit.name)
+        .toolbar(.visible, for: .navigationBar)
         .onAppear { today = Date() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
