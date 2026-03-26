@@ -111,6 +111,12 @@ final class HabitsStore: ObservableObject {
         set.remove(normalized)
         completions[key] = set
     }
+
+    func renameHabit(_ habit: Habit, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let idx = habits.firstIndex(where: { $0.id == habit.id }) else { return }
+        habits[idx].name = trimmed
+    }
 }
 
 // MARK: - Models
@@ -243,33 +249,110 @@ struct HabitCalendarView: View {
 
     @State private var monthAnchor: Date = Date()
     @State private var today: Date = Date()
+    @State private var showingRename = false
 
     var body: some View {
         VStack(spacing: 8) {
-            MonthHeader(date: monthAnchor)
+            Text(monthAnchor, format: .dateTime.month(.wide).year())
+                .font(.callout)
+                .frame(maxWidth: .infinity)
+
             MonthGrid(date: monthAnchor, habit: habit)
                 .environmentObject(store)
-                .frame(maxHeight: .infinity)
+                .padding(.bottom, 4)
 
-            HStack(spacing: 12) {
-                Button("Undo") { store.undo(habit, on: today) }
-                    .buttonStyle(.bordered)
-                Button("Done") { store.markDone(habit, on: today) }
+            Spacer()
+                .frame(height: 2)
+
+            HStack(spacing: 3) {
+                Button(action: { previousMonth() }) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, minHeight: 22)
+
+                Button(action: { store.undo(habit, on: today) }) {
+                    Text("↶")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, minHeight: 22)
+
+                Button("✓") { store.markDone(habit, on: today) }
+                    .font(.system(size: 12, weight: .semibold))
                     .buttonStyle(.borderedProminent)
                     .tint(habit.color)
+                    .frame(maxWidth: .infinity, minHeight: 22)
+
+                Button(action: { nextMonth() }) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, minHeight: 22)
             }
+            .frame(height: 32)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 3)
+        .padding(.vertical, 2)
         .navigationTitle(habit.name)
         .onAppear { today = Date() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: { showingRename = true }) {
+                    Image(systemName: "pencil")
+                }
+            }
+        }
+        .sheet(isPresented: $showingRename) {
+            HabitRenameView(habit: habit)
+                .environmentObject(store)
+        }
+    }
+
+    private func previousMonth() {
+        let calendar = Calendar.current
+        if let newDate = calendar.date(byAdding: .month, value: -1, to: monthAnchor) {
+            monthAnchor = newDate
+        }
+    }
+
+    private func nextMonth() {
+        let calendar = Calendar.current
+        if let newDate = calendar.date(byAdding: .month, value: 1, to: monthAnchor) {
+            monthAnchor = newDate
+        }
     }
 }
 
-struct MonthHeader: View {
-    let date: Date
+
+
+// MARK: - Rename View
+struct HabitRenameView: View {
+    @EnvironmentObject private var store: HabitsStore
+    let habit: Habit
+
+    @State private var draftName: String = ""
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
-        Text(date, format: .dateTime.month(.wide).year())
-            .font(.headline)
+        VStack(spacing: 12) {
+            Text("Rename")
+                .font(.headline)
+
+            TextField("Habit name", text: $draftName)
+                .multilineTextAlignment(.center)
+
+            Button("Save") {
+                store.renameHabit(habit, to: draftName)
+                dismiss()
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding()
+        .onAppear { draftName = habit.name }
     }
 }
 
@@ -293,12 +376,12 @@ struct MonthGrid: View {
         return (weekday - calendar.firstWeekday + 7) % 7
     }
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 7)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 4) {
+        LazyVGrid(columns: columns, spacing: 2) {
             ForEach(0..<leadingBlanks, id: \.self) { _ in
-                Color.clear.frame(height: 18)
+                Color.clear.frame(height: 14)
             }
             ForEach(daysInMonth, id: \.self) { day in
                 DayCell(day: day, habit: habit)
@@ -324,10 +407,10 @@ struct DayCell: View {
             RoundedRectangle(cornerRadius: 4)
                 .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
             Text("\(dayNumber)")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(done ? Color.white : Color.primary)
         }
-        .frame(height: 18)
+        .frame(height: 14)
     }
 }
 
