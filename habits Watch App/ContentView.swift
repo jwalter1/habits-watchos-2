@@ -24,6 +24,12 @@ final class HabitsStore: ObservableObject {
         // Load persisted habits (if any) then completions
         loadHabits()
         loadCompletions()
+        
+        // Populate sample data if this is first launch (no completions exist)
+        if completionsData.isEmpty {
+            populateSampleData()
+            saveCompletions()
+        }
 
         // Observe changes and persist
         $completions
@@ -62,7 +68,9 @@ final class HabitsStore: ObservableObject {
         }
         do {
             completionsData = try JSONEncoder().encode(map)
-            WidgetCenter.shared.reloadAllTimelines()
+            if #available(watchOS 9.0, *) {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         } catch {
             // Ignore write errors for now in this prototype
         }
@@ -84,7 +92,9 @@ final class HabitsStore: ObservableObject {
         }
         do {
             habitsData = try JSONEncoder().encode(codable)
-            WidgetCenter.shared.reloadAllTimelines()
+            if #available(watchOS 9.0, *) {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         } catch {
             // Ignore write errors in this prototype
         }
@@ -116,6 +126,82 @@ final class HabitsStore: ObservableObject {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let idx = habits.firstIndex(where: { $0.id == habit.id }) else { return }
         habits[idx].name = trimmed
+    }
+    
+    private func populateSampleData() {
+        let calendar = Calendar.current
+        let today = Date().startOfDay(calendar: calendar)
+        
+        // Create sample completion data for March 2026
+        // Generate data for the past 28 days
+        var sampleCompletions: [UUID: Set<Date>] = [:]
+        
+        for habit in habits {
+            var completedDates: Set<Date> = []
+            
+            // Create different patterns for each habit
+            switch habit.name {
+            case "Drink Water":
+                // Very consistent - 25 out of 28 days
+                for i in 0..<28 {
+                    if i % 7 != 6 { // Skip one day each week (Sunday)
+                        if let date = calendar.date(byAdding: .day, value: -i, to: today) {
+                            completedDates.insert(date.startOfDay(calendar: calendar))
+                        }
+                    }
+                }
+                
+            case "Walk":
+                // Regular pattern - 4-5 days per week
+                for i in 0..<28 {
+                    let dayOfWeek = (i + 1) % 7
+                    if dayOfWeek >= 1 && dayOfWeek <= 5 { // Mon-Fri
+                        if i % 7 < 5 { // Skip some to vary
+                            if let date = calendar.date(byAdding: .day, value: -i, to: today) {
+                                completedDates.insert(date.startOfDay(calendar: calendar))
+                            }
+                        }
+                    }
+                }
+                
+            case "Read":
+                // Less consistent - 2-3 times per week, increasing trend
+                for i in 0..<28 {
+                    let week = i / 7
+                    let dayOfWeek = i % 7
+                    
+                    // Increasing pattern: more completions as month progresses
+                    let threshold = 3 + week // Week 0-1: complete on days 0-3, Week 2-3: days 0-5, etc.
+                    if dayOfWeek < threshold && dayOfWeek >= 0 && dayOfWeek <= 5 {
+                        if let date = calendar.date(byAdding: .day, value: -i, to: today) {
+                            completedDates.insert(date.startOfDay(calendar: calendar))
+                        }
+                    }
+                }
+                
+            case "Meditate":
+                // Building habit - starts sparse, gets more consistent
+                for i in 0..<28 {
+                    let week = i / 7
+                    let dayOfWeek = i % 7
+                    
+                    // Progressive increase: Week 0: 1 day, Week 1: 2 days, Week 2: 3 days, Week 3: 4 days
+                    let targetDays = min(week + 1, 4)
+                    if dayOfWeek < targetDays {
+                        if let date = calendar.date(byAdding: .day, value: -i, to: today) {
+                            completedDates.insert(date.startOfDay(calendar: calendar))
+                        }
+                    }
+                }
+                
+            default:
+                break
+            }
+            
+            sampleCompletions[habit.id] = completedDates
+        }
+        
+        self.completions = sampleCompletions
     }
 }
 
@@ -179,7 +265,7 @@ struct ContentView: View {
     @StateObject private var store = HabitsStore()
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             HabitsGridView()
                 .environmentObject(store)
         }
@@ -203,18 +289,13 @@ struct HabitsGridView: View {
 
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(store.habits.prefix(4)) { habit in
-                    NavigationLink(value: habit) {
+                    NavigationLink(destination: HabitCalendarView(habit: habit).environmentObject(store)) {
                         HabitButton(habit: habit, doneToday: store.isDone(habit, on: Date()))
                     }
                 }
             }
         }
         .padding()
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(for: Habit.self) { habit in
-            HabitCalendarView(habit: habit)
-                .environmentObject(store)
-        }
     }
 }
 
@@ -235,7 +316,10 @@ struct HabitButton: View {
             }
             .frame(maxWidth: .infinity, minHeight: 64)
             .padding(6)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.white.opacity(0.08))
+            )
 
             if doneToday {
                 Image(systemName: "checkmark.circle.fill")
@@ -271,6 +355,13 @@ struct HabitCalendarView: View {
                 .frame(height: 2)
 
             HStack(spacing: 3) {
+                Button(action: { showingRename = true }) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, minHeight: 22)
+
                 Button(action: { previousMonth() }) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 12, weight: .semibold))
@@ -303,15 +394,7 @@ struct HabitCalendarView: View {
         .padding(.horizontal, 3)
         .padding(.vertical, 2)
         .navigationTitle(habit.name)
-        .toolbar(.visible, for: .navigationBar)
         .onAppear { today = Date() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: { showingRename = true }) {
-                    Image(systemName: "pencil")
-                }
-            }
-        }
         .sheet(isPresented: $showingRename) {
             HabitRenameView(habit: habit)
                 .environmentObject(store)
